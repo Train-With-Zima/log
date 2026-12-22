@@ -40,6 +40,14 @@ dialog::backdrop{background:#000a}
 dialog img{height:min(300px,40vh)}
 dialog h2{display:block;font-size:1.4rem;margin:8px 0}
 dialog button{background:#944646;color:#fff}
+[hidden]{display:none!important}
+.last{white-space:pre-line}
+main{padding-bottom:90px}
+#timer{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;justify-content:center;align-items:center;background:var(--card);border-top:2px solid var(--line);padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
+#clock{font-size:1.8rem;min-width:90px;text-align:center;font-variant-numeric:tabular-nums}
+.chart{direction:ltr;display:flex;gap:4px;align-items:flex-end;margin-top:8px}
+.bar{flex:1;max-width:60px;min-width:0;text-align:center;font-size:.7rem}
+.bar i{display:block;background:#944646;border-radius:4px 4px 0 0;margin:2px 3px}
 </style>
 </head>
 <body>
@@ -56,6 +64,7 @@ dialog button{background:#944646;color:#fff}
 <p id="msg" role="status"></p>
 <textarea id="out" hidden readonly></textarea>
 </main>
+<div id="timer"><b id="clock">0:00</b><button id="go">ابدأ الراحة</button><button id="rs">صفّر</button></div>
 <dialog id="cheer"><img id="pic" alt=""><h2 id="cheerText"></h2><form method="dialog"><button class="wide">يلا بينا</button></form></dialog>
 <script>
 const $=id=>document.getElementById(id);
@@ -82,7 +91,7 @@ const last=[...s.logs].reverse().find(l=>l.day===day&&l.items[name]);
 const del=el('button',{textContent:'✕',title:'حذف التمرين',onclick:()=>{
 if(del.textContent==='✕'){del.textContent='تأكيد الحذف';return}
 s.ex[day].splice(i,1);store();render()}});
-const sec=el('section',{},el('h2',{},name,del),el('p',{textContent:last?'آخر مرة ('+last.date+'): '+fmt(last.items[name],name):'لسه مفيش تسجيل سابق'}));
+const sec=el('section',{},el('h2',{},name,del),el('p',{className:'last',textContent:last?'آخر مرة ('+last.date+'):\n'+last.items[name].filter(x=>x[0]||x[1]).map((x,k)=>'مج '+(k+1)+': '+fmt([x],name)).join('\n'):'لسه مفيش تسجيل سابق'}));
 d.forEach((set,j)=>{
 const box=(k,ph)=>el('input',{type:'number',min:0,step:'any',inputMode:'decimal',placeholder:ph,value:set[k],ariaLabel:name+' مجموعة '+(j+1)+' '+ph,oninput:e=>{set[k]=e.target.value;store()}});
 sec.append(el('div',{className:'set'},'مج '+(j+1),timed(name)?el('span'):box(0,'الوزن (كجم)'),box(1,timed(name)?'الثواني':'العدات')))});
@@ -111,6 +120,10 @@ if(!s.logs.length){$('msg').textContent='احفظ تمرين الأول';return}
 const text='المتدرب: '+(s.name||'بدون اسم')+'\n\n'+s.logs.slice(-4).map(l=>l.day+' - '+l.date+'\n'+Object.entries(l.items).map(([n,v])=>n+': '+fmt(v,n)).join('\n')).join('\n\n');
 try{await navigator.clipboard.writeText(text);$('msg').textContent='اتنسخ، ابعته للمدرب على واتساب'}
 catch(e){$('out').hidden=false;$('out').value=text;$('out').select();$('msg').textContent='انسخ النص اللي تحت وابعته للمدرب'}};
+function chart(h,title){
+const reps=timed(title)||h.every(x=>!x.top[0]),val=x=>x.top[reps?1:0],max=Math.max(1,...h.map(val));
+return el('div',{className:'chart'},...h.map(x=>{const i=el('i');i.style.height=(8+90*val(x)/max)+'px';
+return el('div',{className:'bar'},el('div',{textContent:timed(title)?x.top[1]+' ث':reps?x.top[1]+' عدة':x.top[0]+'×'+x.top[1]}),i,el('div',{textContent:x.date.slice(0,5)}))}))}
 function progress(){
 const all={};
 s.logs.forEach(l=>Object.entries(l.items).forEach(([n,sets])=>{
@@ -120,9 +133,13 @@ const show=(t,n)=>timed(n)?t[1]+' ثانية':t[0]+' كجم × '+t[1];
 const cards=Object.entries(all).map(([title,h])=>{
 const a=h[0].top,b=h[h.length-1].top,diff=b[0]-a[0]||b[1]-a[1];
 const verdict=h.length<2?'أول تسجيل، ارجع الأسبوع الجاي':diff>0?'اتطورت 💪':diff<0?'أقل من أول مرة، راجع نومك وأكلك':'ثابت، حاول تزود عدة';
-return el('section',{},el('h2',{},title),el('p',{textContent:verdict}),...h.slice(-8).map(x=>el('div',{textContent:x.date+': '+show(x.top,title)})))});
+return el('section',{},el('h2',{},title),el('p',{textContent:verdict}),chart(h.slice(-6),title))});
 $('history').replaceChildren(...(cards.length?cards:[el('p',{textContent:'احفظ أول تمرين وهتلاقي تطورك هنا'})]))}
-$('prog').onclick=()=>{const h=$('history');h.hidden=!h.hidden;$('prog').textContent=h.hidden?'شوف تطورك':'اخفي التطور';if(!h.hidden)progress()};
+$('prog').onclick=()=>{const h=$('history');h.hidden=!h.hidden;['days','list','add','save','send','msg'].forEach(id=>$(id).hidden=!h.hidden);$('prog').textContent=h.hidden?'شوف تطورك':'رجوع للتمرين';if(!h.hidden)progress();scrollTo(0,0)};
+let t0=0,passed=0,tick=0;
+const paint=()=>{const sec=Math.floor((passed+(t0?Date.now()-t0:0))/1000);$('clock').textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')};
+$('go').onclick=()=>{if(t0){passed+=Date.now()-t0;t0=0;clearInterval(tick);$('go').textContent='كمّل'}else{t0=Date.now();tick=setInterval(paint,250);$('go').textContent='وقّف'}paint()};
+$('rs').onclick=()=>{clearInterval(tick);t0=passed=0;$('go').textContent='ابدأ الراحة';paint()};
 $('save').addEventListener('click',()=>{if(!$('history').hidden)progress()});
 render();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
