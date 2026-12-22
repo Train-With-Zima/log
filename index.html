@@ -48,6 +48,8 @@ main{padding-bottom:90px}
 .chart{direction:ltr;display:flex;gap:4px;align-items:flex-end;margin-top:8px}
 .bar{flex:1;max-width:60px;min-width:0;text-align:center;font-size:.7rem}
 .bar i{display:block;background:#944646;border-radius:4px 4px 0 0;margin:2px 3px}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:.8rem;margin:6px 0}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:4px}
 </style>
 </head>
 <body>
@@ -60,6 +62,7 @@ main{padding-bottom:90px}
 <button class="wide main" id="save">حفظ التمرين</button>
 <button class="wide" id="prog">شوف تطورك</button>
 <div id="history" hidden></div>
+<button class="wide" id="wipe" hidden>مسح كل التطور والبدء من جديد</button>
 <button class="wide" id="send">نسخ التقرير للمدرب</button>
 <p id="msg" role="status"></p>
 <textarea id="out" hidden readonly></textarea>
@@ -120,22 +123,34 @@ if(!s.logs.length){$('msg').textContent='احفظ تمرين الأول';return}
 const text='المتدرب: '+(s.name||'بدون اسم')+'\n\n'+s.logs.slice(-4).map(l=>l.day+' - '+l.date+'\n'+Object.entries(l.items).map(([n,v])=>n+': '+fmt(v,n)).join('\n')).join('\n\n');
 try{await navigator.clipboard.writeText(text);$('msg').textContent='اتنسخ، ابعته للمدرب على واتساب'}
 catch(e){$('out').hidden=false;$('out').value=text;$('out').select();$('msg').textContent='انسخ النص اللي تحت وابعته للمدرب'}};
-function chart(h,title){
-const reps=timed(title)||h.every(x=>!x.top[0]),val=x=>x.top[reps?1:0],max=Math.max(1,...h.map(val));
-return el('div',{className:'chart'},...h.map(x=>{const i=el('i');i.style.height=(8+90*val(x)/max)+'px';
-return el('div',{className:'bar'},el('div',{textContent:timed(title)?x.top[1]+' ث':reps?x.top[1]+' عدة':x.top[0]+'×'+x.top[1]}),i,el('div',{textContent:x.date.slice(0,5)}))}))}
+const COLORS=['#c28a1e','#2f8a75','#b0504f','#4677bd'];
+const delta=(d,u)=>d>0?u+' +'+d:d<0?u+' '+d:'';
 function progress(){
 const all={};
 s.logs.forEach(l=>Object.entries(l.items).forEach(([n,sets])=>{
-const top=sets.filter(x=>x[0]||x[1]).map(x=>[+x[0]||0,+x[1]||0]).sort((a,b)=>b[0]-a[0]||b[1]-a[1])[0];
-(all[l.day+' - '+n]=all[l.day+' - '+n]||[]).push({date:l.date,top})}));
-const show=(t,n)=>timed(n)?t[1]+' ثانية':t[0]+' كجم × '+t[1];
+const k=l.day+' - '+n;(all[k]=all[k]||[]).push({date:l.date,sets})}));
 const cards=Object.entries(all).map(([title,h])=>{
-const a=h[0].top,b=h[h.length-1].top,diff=b[0]-a[0]||b[1]-a[1];
-const verdict=h.length<2?'أول تسجيل، ارجع الأسبوع الجاي':diff>0?'اتطورت 💪':diff<0?'أقل من أول مرة، راجع نومك وأكلك':'ثابت، حاول تزود عدة';
-return el('section',{},el('h2',{},title),el('p',{textContent:verdict}),chart(h.slice(-6),title))});
+const t=timed(title),first=Math.max(0,h.length-4),last=h.slice(first),color=i=>COLORS[(first+i)%4];
+const sec=el('section',{},el('h2',{},title));
+sec.append(el('div',{className:'legend'},...last.map((x,i)=>{const dot=el('i');dot.style.background=color(i);return el('span',{},dot,x.date.slice(0,5))})));
+const n=Math.max(...last.map(x=>x.sets.length));
+for(let j=0;j<n;j++){
+const v=last.map(x=>{const q=x.sets[j];return q&&(q[0]||q[1])?[+q[0]||0,+q[1]||0]:null});
+if(!v.some(Boolean))continue;
+const size=q=>q?(t?q[1]:(q[0]||1)*(q[1]||1)):0,max=Math.max(1,...v.map(size));
+const done=v.filter(Boolean),c=done[done.length-1],o=done[done.length-2];
+let note='أول تسجيل';
+if(o){const dw=+(c[0]-o[0]).toFixed(2),dr=c[1]-o[1];
+note=[t?'':delta(dw,'وزن'),delta(dr,t?'ثواني':'عدات')].filter(Boolean).join('، ')||'ثابت'}
+sec.append(el('p',{textContent:'مجموعة '+(j+1)+': '+note}),el('div',{className:'chart'},...v.map((q,i)=>{
+const bar=el('i');bar.style.height=(q?8+60*size(q)/max:0)+'px';bar.style.background=color(i);
+return el('div',{className:'bar'},el('div',{textContent:!q?'–':t?q[1]+' ث':q[0]?q[0]+'×'+q[1]:q[1]+' عدة'}),bar)})))}
+return sec});
 $('history').replaceChildren(...(cards.length?cards:[el('p',{textContent:'احفظ أول تمرين وهتلاقي تطورك هنا'})]))}
-$('prog').onclick=()=>{const h=$('history');h.hidden=!h.hidden;['days','list','add','save','send','msg'].forEach(id=>$(id).hidden=!h.hidden);$('prog').textContent=h.hidden?'شوف تطورك':'رجوع للتمرين';if(!h.hidden)progress();scrollTo(0,0)};
+$('prog').onclick=()=>{const h=$('history');h.hidden=!h.hidden;['days','list','add','save','send','msg'].forEach(id=>$(id).hidden=!h.hidden);$('prog').textContent=h.hidden?'شوف تطورك':'رجوع للتمرين';if(!h.hidden)progress();$('wipe').hidden=h.hidden;$('wipe').textContent=WIPE;scrollTo(0,0)};
+const WIPE='مسح كل التطور والبدء من جديد';
+$('wipe').onclick=()=>{const b=$('wipe');if(b.textContent===WIPE){b.textContent='متأكد؟ كل الأرقام هتتمسح ومش هترجع';return}
+s.logs=[];s.draft={};store();render();progress();b.textContent=WIPE};
 let t0=0,passed=0,tick=0;
 const paint=()=>{const sec=Math.floor((passed+(t0?Date.now()-t0:0))/1000);$('clock').textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')};
 $('go').onclick=()=>{if(t0){passed+=Date.now()-t0;t0=0;clearInterval(tick);$('go').textContent='كمّل'}else{t0=Date.now();tick=setInterval(paint,250);$('go').textContent='وقّف'}paint()};
